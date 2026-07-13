@@ -1,0 +1,41 @@
+#!/bin/bash
+
+##################################################
+# Directories
+##################################################
+
+WGDIR="/etc/wireguard"
+
+KEYDIR="$WGDIR/keys"
+CLIENTDIR="$WGDIR/clients"
+DBDIR="$WGDIR/db"
+
+WGCONF="$WGDIR/wg0.conf"
+
+CLIENT_EXPORT_DIR="/home/poltu/wireguard/clients"
+
+##################################################
+# WireGuard Server
+##################################################
+
+WG_INTERFACE="wg0"
+
+SERVER_ENDPOINT="94.103.163.98"
+SERVER_PORT="14412"
+
+SERVER_NIC="eth0"
+
+##################################################
+# VPN Network
+##################################################
+
+VPN_SUBNET="10.99.89"
+VPN_MASK="24"
+
+VPN_SERVER_IP="${VPN_SUBNET}.1"
+
+##################################################
+# Client Defaults
+##################################################
+
+VPN_DNS="$SERVER_ENDPOINT"

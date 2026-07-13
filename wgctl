@@ -1,0 +1,109 @@
+#!/bin/bash
+
+SCRIPT="$(readlink -f "$0")"
+BASE_DIR="$(cd "$(dirname "$SCRIPT")" && pwd)"
+
+CONFIG="$BASE_DIR/config"
+COMMON="$BASE_DIR/lib/common.sh"
+
+[[ -f "$CONFIG" ]] || {
+    echo "Missing config: $CONFIG"
+    exit 1
+}
+
+[[ -f "$COMMON" ]] || {
+    echo "Missing library: $COMMON"
+    exit 1
+}
+
+source "$CONFIG"
+source "$COMMON"
+
+CMD="${1:-}"
+
+case "$CMD" in
+
+    init)
+        shift
+        exec bash "$BASE_DIR/lib/init.sh" "$@"
+        ;;
+
+    add)
+        shift
+        exec bash "$BASE_DIR/lib/add.sh" "$@"
+        ;;
+
+    remove)
+        shift
+        exec bash "$BASE_DIR/lib/remove.sh" "$@"
+        ;;
+
+    enable)
+        shift
+        exec bash "$BASE_DIR/lib/enable.sh" "$@"
+        ;;
+
+    disable)
+        shift
+        exec bash "$BASE_DIR/lib/disable.sh" "$@"
+        ;;
+
+    list)
+        exec bash "$BASE_DIR/lib/list.sh"
+        ;;
+
+    status)
+        exec bash "$BASE_DIR/lib/status.sh"
+        ;;
+
+    qr)
+        shift
+        exec bash "$BASE_DIR/lib/qr.sh" "$@"
+        ;;
+
+    export)
+        shift
+        exec bash "$BASE_DIR/lib/export.sh" "$@"
+        ;;
+
+    backup)
+        exec bash "$BASE_DIR/lib/backup.sh"
+        ;;
+
+    restore)
+        exec bash "$BASE_DIR/lib/restore.sh"
+        ;;
+
+    sync)
+        exec bash "$BASE_DIR/lib/sync.sh"
+        ;;
+
+    version)
+        cat "$BASE_DIR/VERSION"
+        ;;
+
+    help|"")
+        echo "wgctl $(cat "$BASE_DIR/VERSION")"
+        echo
+        echo "Usage:"
+        echo "  wgctl init"
+        echo "  wgctl add <client> [ip]"
+        echo "  wgctl remove <client>"
+        echo "  wgctl enable <client>"
+        echo "  wgctl disable <client>"
+        echo "  wgctl list"
+        echo "  wgctl status"
+        echo "  wgctl qr <client>"
+        echo "  wgctl export <client|all>"
+        echo "  wgctl sync"
+        echo "  wgctl backup"
+        echo "  wgctl restore"
+        echo "  wgctl version"
+        ;;
+
+    *)
+        echo "Unknown command: $CMD"
+        echo "Run: wgctl help"
+        exit 1
+        ;;
+esac
