@@ -1,5 +1,11 @@
 #!/bin/bash
 
+SCRIPT="$(readlink -f "$0")"
+BASE_DIR="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
+
+source "$BASE_DIR/config"
+source "$BASE_DIR/lib/common.sh"
+
 ##################################################
 # Firewall Backend Detection
 ##################################################
@@ -20,74 +26,117 @@ detect_firewall_backend() {
 }
 
 ##################################################
-# CSF
+# Install Firewall
 ##################################################
 
-get_csf_post_file() {
-
-    if [[ -f /usr/local/include/csf/post.d/wgctl.sh ]]; then
-        echo "/usr/local/include/csf/post.d/wgctl.sh"
-        return
-    fi
-
-    if [[ -f /etc/csf/csfpost.sh ]]; then
-        echo "/etc/csf/csfpost.sh"
-        return
-    fi
-
-    echo ""
-}
-
-##################################################
-# Configure Firewall
-##################################################
-
-configure_firewall() {
+install_firewall() {
 
     case "$(detect_firewall_backend)" in
 
         csf)
-            configure_csf
+
+            info "Installing CSF firewall..."
+
+            cat > /etc/csf/csfpost.sh <<EOF
+#!/bin/bash
+
+# ==================================================
+# Managed by wgctl
+# Do not edit manually.
+# ==================================================
+
+iptables -C FORWARD -i ${WG_INTERFACE} -j ACCEPT 2>/dev/null || \
+iptables -A FORWARD -i ${WG_INTERFACE} -j ACCEPT
+
+iptables -C FORWARD -o ${WG_INTERFACE} -m conntrack --ctstate RELATED,ESTABLISHED 2>/dev/null || \
+iptables -A FORWARD -o ${WG_INTERFACE} -m conntrack --ctstate RELATED,ESTABLISHED
+
+iptables -t nat -C POSTROUTING -o ${SERVER_NIC} -j MASQUERADE 2>/dev/null || \
+iptables -t nat -A POSTROUTING -o ${SERVER_NIC} -j MASQUERADE
+EOF
+
+            chmod +x /etc/csf/csfpost.sh
+
+            info "Reloading CSF..."
+
+            if csf -r >/dev/null 2>&1; then
+                success "CSF firewall installed successfully."
+            else
+                error "Failed to reload CSF. Please run: sudo csf -r"
+            fi
+
             ;;
 
         iptables)
-            configure_iptables
+
+            info "Applying iptables rules..."
+
+            iptables -C FORWARD -i "${WG_INTERFACE}" -j ACCEPT 2>/dev/null || \
+            iptables -A FORWARD -i "${WG_INTERFACE}" -j ACCEPT
+
+            iptables -C FORWARD -o "${WG_INTERFACE}" -m conntrack --ctstate RELATED,ESTABLISHED 2>/dev/null || \
+            iptables -A FORWARD -o "${WG_INTERFACE}" -m conntrack --ctstate RELATED,ESTABLISHED
+
+            iptables -t nat -C POSTROUTING -o "${SERVER_NIC}" -j MASQUERADE 2>/dev/null || \
+            iptables -t nat -A POSTROUTING -o "${SERVER_NIC}" -j MASQUERADE
+
+            success "iptables firewall installed successfully."
+
             ;;
 
         *)
+
             error "No supported firewall backend found."
+
             ;;
+
     esac
 }
 
 ##################################################
-# CSF
+# Verify Firewall
 ##################################################
 
-configure_csf() {
+verify_firewall() {
 
-    info "Firewall backend: CSF"
-
-    local post_file
-
-    post_file="$(get_csf_post_file)"
-
-    [[ -n "$post_file" ]] || error "Unable to locate csfpost.sh"
-
-    info "Using: $post_file"
-
-    success "CSF support detected."
+    info "Not implemented yet."
 
 }
 
 ##################################################
-# iptables
+# Remove Firewall
 ##################################################
 
-configure_iptables() {
+remove_firewall() {
 
-    info "Firewall backend: iptables"
-
-    success "iptables support detected."
+    info "Not implemented yet."
 
 }
+
+##################################################
+# Main
+##################################################
+
+CMD="${1:-}"
+
+case "$CMD" in
+
+    install)
+        install_firewall
+        ;;
+
+    verify)
+        verify_firewall
+        ;;
+
+    remove)
+        remove_firewall
+        ;;
+
+    *)
+        echo "Usage:"
+        echo "  wgctl firewall install"
+        echo "  wgctl firewall verify"
+        echo "  wgctl firewall remove"
+        ;;
+esac
