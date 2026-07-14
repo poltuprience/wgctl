@@ -78,6 +78,11 @@ case "$CMD" in
         exec bash "$BASE_DIR/lib/sync.sh"
         ;;
 
+    firewall)
+        shift
+        bash "$BASE_DIR/lib/firewall.sh" "$@"
+        ;;
+
     version)
         cat "$BASE_DIR/VERSION"
         ;;
@@ -98,6 +103,10 @@ case "$CMD" in
         echo "  wgctl sync"
         echo "  wgctl backup"
         echo "  wgctl restore"
+        echo "  wgctl firewall install"
+        echo " wgctl firewall apply"
+        echo " wgctl firewall verify"
+        echo " wgctl firewall remove"
         echo "  wgctl version"
         ;;
 

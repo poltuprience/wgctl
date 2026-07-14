@@ -10,6 +10,7 @@ BASE_DIR="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
 
 source "$BASE_DIR/config"
 source "$BASE_DIR/lib/common.sh"
+source "$BASE_DIR/lib/firewall.sh"
 
 ##################################################
 # Check prerequisites
@@ -193,6 +194,8 @@ main() {
     create_wg_config
 
     enable_ip_forwarding
+    
+    configure_firewall
 
     show_summary
 
