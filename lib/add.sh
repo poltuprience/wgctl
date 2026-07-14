@@ -1,123 +1,300 @@
 #!/bin/bash
 
+##################################################
+# wgctl - Add Client
+##################################################
+
 BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 source "$BASE_DIR/config"
-source "$BASE_DIR/lib/display.sh"
 source "$BASE_DIR/lib/common.sh"
+source "$BASE_DIR/lib/display.sh"
 
-if [ ! -f "$WGCONF" ]; then
-    error "WireGuard server is not initialized."
-    error "Missing: $WGCONF"
-    exit 1
-fi
+##################################################
+# Prerequisites
+##################################################
 
 require_root
-check_wg
+check_wireguard
+check_qrencode
 create_export_dir
+
+if [[ ! -f "$WGCONF" ]]; then
+    error "WireGuard is not initialized."
+fi
+
+##################################################
+# Arguments
+##################################################
 
 NAME="$1"
 IP="$2"
 TYPE="$3"
 
-# Interactive mode
-if [ -z "$NAME" ]; then
-    read -rp "Client Name            : " NAME
+##################################################
+# Interactive Mode
+##################################################
 
-    while [ -z "$NAME" ]; do
-        read -rp "Client Name            : " NAME
+if [[ -z "$NAME" ]]; then
+
+    echo
+
+    read -rp "Client Name              : " NAME
+
+    while [[ -z "$NAME" ]]; do
+        read -rp "Client Name              : " NAME
     done
 
-    read -rp "VPN IP (Enter = Auto) : " IP
+    read -rp "VPN IP (Auto = Enter)    : " IP
 
-    read -rp "Client Type [unknown] : " TYPE
+    read -rp "Client Type [unknown]    : " TYPE
 
-    [ -z "$TYPE" ] && TYPE="unknown"
 fi
 
-# Default type when supplied via command line
-[ -z "$TYPE" ] && TYPE="unknown"
+[[ -z "$TYPE" ]] && TYPE="unknown"
 
-# Check duplicate client
-if [ -f "$DBDIR/$NAME.db" ]; then
+##################################################
+# Validation
+##################################################
+
+validate_client_name "$NAME"
+
+##################################################
+# Client Paths
+##################################################
+
+CLIENT_PATH="$CLIENTDIR/$NAME"
+
+CLIENT_PRIVATE_KEY="$CLIENT_PATH/private.key"
+CLIENT_PUBLIC_KEY="$CLIENT_PATH/public.key"
+
+CLIENT_CONFIG="$CLIENT_PATH/$NAME.conf"
+
+CLIENT_DATABASE="$DBDIR/$NAME.db"
+
+##################################################
+# Duplicate Client
+##################################################
+
+if [[ -d "$CLIENT_PATH" ]]; then
     error "Client '$NAME' already exists."
 fi
 
-# Auto IP allocation
-if [ -z "$IP" ]; then
-    for i in $(seq 2 254); do
+if [[ -f "$CLIENT_DATABASE" ]]; then
+    error "Database already exists for '$NAME'."
+fi
+
+##################################################
+# Create Directories
+##################################################
+
+mkdir -p "$CLIENT_PATH"
+mkdir -p "$DBDIR"
+
+##################################################
+# IP Allocation
+##################################################
+
+if [[ -z "$IP" ]]; then
+
+    info "Searching for next available VPN IP..."
+
+    for i in $(seq 10 254); do
+
         CANDIDATE="$VPN_SUBNET.$i"
-        if ! grep -q "AllowedIPs = $CANDIDATE/32" "$WGCONF"; then
+
+        if ! grep -q "AllowedIPs = ${CANDIDATE}/32" "$WGCONF"; then
             IP="$CANDIDATE"
             break
         fi
+
     done
+
+    [[ -n "$IP" ]] || error "No available VPN IP addresses."
+
+else
+
+    if [[ "$IP" =~ ^[0-9]+$ ]]; then
+
+        [[ "$IP" -ge 2 && "$IP" -le 254 ]] || \
+            error "Invalid host number."
+
+        IP="$VPN_SUBNET.$IP"
+
+    elif [[ "$IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+
+        :
+
+    else
+
+        error "Invalid VPN IP."
+
+    fi
+
 fi
 
-# Check duplicate IP
-grep -q "AllowedIPs = $IP/32" "$WGCONF" && \
-    error "VPN IP $IP already exists."
+##################################################
+# Duplicate IP
+##################################################
 
-info "Generating keys..."
+grep -q "AllowedIPs = ${IP}/32" "$WGCONF" && \
+    error "VPN IP already assigned: $IP"
 
-wg genkey | tee "$KEYDIR/${NAME}_private.key" | \
-wg pubkey > "$KEYDIR/${NAME}_public.key"
+##################################################
+# Generate Keys
+##################################################
 
-chmod 600 "$KEYDIR/${NAME}_private.key"
+info "Generating client keys..."
 
-CLIENT_PRIVATE_KEY=$(cat "$KEYDIR/${NAME}_private.key")
-CLIENT_PUBLIC_KEY=$(cat "$KEYDIR/${NAME}_public.key")
-SERVER_PUBLIC_KEY=$(cat "$KEYDIR/server_public.key")
+wg genkey | tee "$CLIENT_PRIVATE_KEY" | \
+wg pubkey > "$CLIENT_PUBLIC_KEY"
+
+chmod 600 "$CLIENT_PRIVATE_KEY"
+
+CLIENT_PRIVATE=$(<"$CLIENT_PRIVATE_KEY")
+CLIENT_PUBLIC=$(<"$CLIENT_PUBLIC_KEY")
+
+SERVER_PUBLIC=$(<"$KEYDIR/server.pub")
+
+##################################################
+# Create Client Configuration
+##################################################
 
 info "Creating client configuration..."
 
-cat > "$CLIENTDIR/${NAME}.conf" <<EOF
+cat > "$CLIENT_CONFIG" <<EOF
 [Interface]
-PrivateKey = $CLIENT_PRIVATE_KEY
+PrivateKey = $CLIENT_PRIVATE
 Address = $IP/32
 DNS = $VPN_DNS
 
 [Peer]
-PublicKey = $SERVER_PUBLIC_KEY
+PublicKey = $SERVER_PUBLIC
 Endpoint = $SERVER_ENDPOINT:$SERVER_PORT
 AllowedIPs = 0.0.0.0/0
 PersistentKeepalive = 25
 EOF
 
-info "Updating WireGuard..."
+chmod 600 "$CLIENT_CONFIG"
+
+##################################################
+# Update WireGuard Configuration
+##################################################
+
+info "Adding peer to WireGuard..."
 
 cat >> "$WGCONF" <<EOF
 
+##################################################
+# Client: $NAME
+##################################################
+
 [Peer]
-# $NAME
-PublicKey = $CLIENT_PUBLIC_KEY
+PublicKey = $CLIENT_PUBLIC
 AllowedIPs = $IP/32
+
 EOF
 
-wg syncconf $SERVER_INTERFACE <(wg-quick strip $SERVER_INTERFACE)
+##################################################
+# Reload WireGuard
+##################################################
 
-mkdir -p "$DBDIR"
+info "Reloading WireGuard..."
+
+if ! wg syncconf "$WG_INTERFACE" <(wg-quick strip "$WG_INTERFACE"); then
+
+    error "Failed to reload WireGuard."
+
+fi
+
+success "WireGuard updated successfully."
+
+##################################################
+# Create Client Database
+##################################################
 
 info "Creating client database..."
 
-cat > "$DBDIR/${NAME}.db" <<EOF
+cat > "$CLIENT_DATABASE" <<EOF
 NAME=$NAME
 IP=$IP
 TYPE=$TYPE
 STATUS=enabled
-CREATED=$(date +%F)
+CREATED="$(date '+%F %T')"
 EOF
+
+success "Client database created."
+
+##################################################
+# Export Configuration
+##################################################
+
+info "Exporting client configuration..."
 
 mkdir -p "$CLIENT_EXPORT_DIR"
 
-cp "$CLIENTDIR/${NAME}.conf" \
-   "$CLIENT_EXPORT_DIR/${NAME}.conf"
+cp "$CLIENT_CONFIG" \
+   "$CLIENT_EXPORT_DIR/$NAME.conf"
+
+success "Configuration exported."
+
+##################################################
+# Summary
+##################################################
 
 echo
-success "Client created"
-echo "Client : $NAME"
-echo "VPN IP : $IP"
-echo "Config : $CLIENT_EXPORT_DIR/${NAME}.conf"
+echo "========================================"
+echo " Client Created Successfully"
+echo "========================================"
+echo
+echo "Client Name : $NAME"
+echo "VPN IP      : $IP"
+echo "Type        : $TYPE"
+echo "Config File : $CLIENT_EXPORT_DIR/$NAME.conf"
 echo
 
-qrencode -t ansiutf8 < "$CLIENTDIR/${NAME}.conf"
+##################################################
+# Display QR Code
+##################################################
+
+info "Generating QR code..."
+
+qrencode -t ansiutf8 < "$CLIENT_CONFIG"
+
+echo
+
+success "Client '$NAME' is ready."
+
+echo
+
+##################################################
+# Final Validation
+##################################################
+
+if [[ ! -f "$CLIENT_CONFIG" ]]; then
+    error "Client configuration was not created."
+fi
+
+if [[ ! -f "$CLIENT_PRIVATE_KEY" ]]; then
+    error "Client private key missing."
+fi
+
+if [[ ! -f "$CLIENT_PUBLIC_KEY" ]]; then
+    error "Client public key missing."
+fi
+
+##################################################
+# Verify Peer
+##################################################
+
+if ! grep -q "AllowedIPs = ${IP}/32" "$WGCONF"; then
+    error "Peer verification failed."
+fi
+
+##################################################
+# Finished
+##################################################
+
+success "Operation completed successfully."
+
+exit 0

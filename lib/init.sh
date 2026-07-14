@@ -195,7 +195,7 @@ main() {
 
     enable_ip_forwarding
     
-    configure_firewall
+    "$BASE_DIR/lib/firewall.sh" install
 
     show_summary
 
