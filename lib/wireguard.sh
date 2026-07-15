@@ -1,8 +1,57 @@
 #!/bin/bash
 
 ##################################################
-# WireGuard Helpers
+# Build WireGuard Configuration
 ##################################################
+
+wg_build_config() {
+
+    local CLIENT_PATH
+    local CLIENT_NAME
+    local PUBLIC_KEY
+
+    info "Building WireGuard configuration..."
+
+    cat > "$WGCONF" <<EOF
+[Interface]
+Address = ${VPN_SERVER_IP}/${VPN_MASK}
+ListenPort = ${SERVER_PORT}
+PrivateKey = $(cat "$KEYDIR/server.key")
+
+EOF
+
+    for CLIENT_PATH in "$CLIENTDIR"/*; do
+
+        [[ -d "$CLIENT_PATH" ]] || continue
+
+        CLIENT_NAME="$(basename "$CLIENT_PATH")"
+
+        client_exists "$CLIENT_NAME" || continue
+
+        client_load "$CLIENT_NAME"
+
+        [[ "$STATUS" == "enabled" ]] || continue
+
+        PUBLIC_KEY="$(cat "$CLIENT_PATH/public.key")"
+
+cat >> "$WGCONF" <<EOF
+
+##################################################
+# Client: $CLIENT_NAME
+##################################################
+
+[Peer]
+PublicKey = $PUBLIC_KEY
+AllowedIPs = $IP/32
+
+EOF
+
+    done
+
+    success "WireGuard configuration rebuilt."
+
+}
+
 
 ##################################################
 # Server Keys
@@ -15,22 +64,16 @@ wg_server_public_key() {
 }
 
 ##################################################
-# Reload Interface
+# Restart Interface
 ##################################################
 
-wg_reload() {
+wg_restart() {
 
-    if ip link show "$WG_INTERFACE" >/dev/null 2>&1; then
-
-        wg syncconf "$WG_INTERFACE" <(wg-quick strip "$WG_INTERFACE")
-
-    else
-
-        wg-quick up "$WG_INTERFACE"
-
-    fi
+    wg_stop
+    wg_start
 
 }
+
 
 ##################################################
 # Generate Client Keys
@@ -67,29 +110,6 @@ wg_client_public_key() {
 
 }
 
-##################################################
-# Add Peer
-##################################################
-
-wg_add_peer() {
-
-    local NAME="$1"
-    local IP="$2"
-
-cat >> "$WGCONF" <<EOF
-
-##################################################
-# Client: $NAME
-##################################################
-
-[Peer]
-PublicKey = $(wg_client_public_key "$NAME")
-AllowedIPs = $IP/32
-
-EOF
-
-}
-
 
 ##################################################
 # Latest Handshake
@@ -120,76 +140,6 @@ wg_is_online() {
 
 }
 
-##################################################
-# Remove Peer
-##################################################
-
-wg_remove_peer() {
-
-    local NAME="$1"
-    local TMP="${WGCONF}.tmp"
-
-    info "Removing peer '$NAME'..."
-
-    local skip=0
-
-    > "$TMP"
-
-    while IFS= read -r line || [[ -n "$line" ]]; do
-
-        ##################################################
-        # Detect Client Block
-        ##################################################
-
-        if [[ "$line" =~ ^#\ Client:\ (.*)$ ]]; then
-
-            CLIENT="${BASH_REMATCH[1]}"
-
-            if [[ "$CLIENT" == "$NAME" ]]; then
-                skip=1
-
-                # Remove previous separator already written
-                sed -i '$d' "$TMP"
-
-                continue
-            fi
-
-        fi
-
-        ##################################################
-        # End of Peer Block
-        ##################################################
-
-        if [[ $skip -eq 1 ]]; then
-
-            if [[ "$line" == "##################################################" ]]; then
-                skip=0
-            fi
-
-            continue
-
-        fi
-
-        echo "$line" >> "$TMP"
-
-    done < "$WGCONF"
-
-    ##################################################
-    # Verification
-    ##################################################
-
-    grep -q "^\[Interface\]" "$TMP" || {
-        rm -f "$TMP"
-        error "Generated configuration is invalid."
-    }
-
-    ##################################################
-    # Replace Configuration
-    ##################################################
-
-    mv "$TMP" "$WGCONF"
-
-}
 ##################################################
 # Verify Interface
 ##################################################

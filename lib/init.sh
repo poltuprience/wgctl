@@ -36,14 +36,15 @@ create_directories() {
 
     mkdir -p "$KEYDIR"
     mkdir -p "$CLIENTDIR"
-    mkdir -p "$DBDIR"
+    mkdir -p "$CLIENT_EXPORT_DIR"
 
     for dir in \
         "$KEYDIR" \
         "$CLIENTDIR" \
-        "$DBDIR"
+        "$CLIENT_EXPORT_DIR"
     do
-        [[ -d "$dir" ]] || error "Failed to create directory: $dir"
+        [[ -d "$dir" ]] || \
+            error "Failed to create directory: $dir"
     done
 
     success "Directory structure ready."

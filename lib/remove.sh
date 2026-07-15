@@ -4,12 +4,13 @@
 # wgctl - Remove Client
 ##################################################
 
-BASE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT="$(readlink -f "$0")"
+BASE_DIR="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
 
 source "$BASE_DIR/config"
 source "$BASE_DIR/lib/common.sh"
 source "$BASE_DIR/lib/display.sh"
-source "$BASE_DIR/lib/database.sh"
+source "$BASE_DIR/lib/client.sh"
 source "$BASE_DIR/lib/wireguard.sh"
 
 ##################################################
@@ -22,42 +23,41 @@ require_root
 # Arguments
 ##################################################
 
-NAME="$1"
+CLIENT_NAME="$1"
 
-[[ -n "$NAME" ]] || error "Usage: wgctl remove <client>"
+[[ -n "$CLIENT_NAME" ]] || \
+    error "Usage: wgctl remove <client>"
 
 ##################################################
 # Validation
 ##################################################
 
-validate_client_name "$NAME"
+validate_client_name "$CLIENT_NAME"
 
-CLIENT_PATH="$CLIENTDIR/$NAME"
-CLIENT_DATABASE="$DBDIR/$NAME.db"
-CLIENT_EXPORT="$CLIENT_EXPORT_DIR/$NAME.conf"
+client_exists "$CLIENT_NAME" || \
+    error "Client '$CLIENT_NAME' not found."
 
-[[ -d "$CLIENT_PATH" ]] || \
-    error "Client '$NAME' not found."
-
-[[ -f "$CLIENT_DATABASE" ]] || \
-    error "Database not found for '$NAME'."
+client_load "$CLIENT_NAME"
 
 ##################################################
-# Read Database
+# Client Information
 ##################################################
-
-source "$CLIENT_DATABASE"
 
 echo
 echo "========================================"
 echo " Client Information"
 echo "========================================"
 echo
-echo "Client Name : $NAME"
+echo "Client Name : $CLIENT_NAME"
 echo "VPN IP      : $IP"
 echo "Type        : $TYPE"
 echo "Status      : $STATUS"
+echo "Created     : $CREATED"
 echo
+
+##################################################
+# Confirmation
+##################################################
 
 read -rp "Delete this client? (y/N): " CONFIRM
 
@@ -72,36 +72,22 @@ case "$CONFIRM" in
 esac
 
 ##################################################
-# Stop WireGuard
+# TODO
 ##################################################
 
-info "Stopping WireGuard..."
-
-if wg_interface_exists; then
-
-    wg_stop
-
-fi
-
 ##################################################
-# Remove Peer
+# Delete Client
 ##################################################
 
-info "Removing peer from WireGuard..."
+info "Removing client..."
 
-wg_remove_peer "$NAME"
-
-##################################################
-# Remove Client Files
-##################################################
-
-info "Removing client files..."
-
-rm -rf "$CLIENT_PATH"
+client_delete "$CLIENT_NAME"
 
 ##################################################
 # Remove Exported Configuration
 ##################################################
+
+CLIENT_EXPORT="$CLIENT_EXPORT_DIR/$CLIENT_NAME.conf"
 
 if [[ -f "$CLIENT_EXPORT" ]]; then
 
@@ -112,32 +98,21 @@ if [[ -f "$CLIENT_EXPORT" ]]; then
 fi
 
 ##################################################
-# Remove Database
+# Rebuild WireGuard
 ##################################################
 
-info "Removing client database..."
+wg_build_config
 
-db_delete "$NAME"
+info "Restarting WireGuard..."
 
-##################################################
-# Reload WireGuard
-##################################################
-
-info "Reloading WireGuard..."
-
-wg_reload
+wg_restart
 
 ##################################################
 # Verification
 ##################################################
 
-if [[ -d "$CLIENT_PATH" ]]; then
-    error "Client directory still exists."
-fi
-
-if [[ -f "$CLIENT_DATABASE" ]]; then
-    error "Database still exists."
-fi
+client_exists "$CLIENT_NAME" && \
+    error "Client still exists."
 
 ##################################################
 # Finished
@@ -148,9 +123,9 @@ echo "========================================"
 echo " Client Removed Successfully"
 echo "========================================"
 echo
-echo "Client : $NAME"
+echo "Client : $CLIENT_NAME"
 echo
 
-success "Client '$NAME' removed."
+success "Client '$CLIENT_NAME' removed."
 
 exit 0

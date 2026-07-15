@@ -8,7 +8,6 @@ WGDIR="/etc/wireguard"
 
 KEYDIR="$WGDIR/keys"
 CLIENTDIR="$WGDIR/clients"
-DBDIR="$WGDIR/db"
 
 WGCONF="$WGDIR/wg0.conf"
 
