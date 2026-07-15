@@ -10,7 +10,6 @@ BASE_DIR="$(cd "$(dirname "$SCRIPT")/.." && pwd)"
 
 source "$BASE_DIR/config"
 source "$BASE_DIR/lib/common.sh"
-source "$BASE_DIR/lib/firewall.sh"
 
 ##################################################
 # Check prerequisites
@@ -23,6 +22,29 @@ check_prerequisites() {
     check_wireguard
 
     success "WireGuard is installed."
+
+}
+
+##################################################
+# Configure WireGuard
+##################################################
+
+configure_wireguard() {
+
+    info "Configuring WireGuard..."
+
+    echo
+
+    read -rp "Server Endpoint (Public IP or Domain): " SERVER_ENDPOINT
+
+    [[ -n "$SERVER_ENDPOINT" ]] || \
+        error "Server endpoint is required."
+
+    read -rp "Server Port [51820]: " SERVER_PORT
+
+    SERVER_PORT="${SERVER_PORT:-51820}"
+
+    echo
 
 }
 
@@ -186,6 +208,8 @@ main() {
 
     require_root
 
+    configure_wireguard
+
     check_prerequisites
 
     create_directories
@@ -197,6 +221,18 @@ main() {
     enable_ip_forwarding
     
     "$BASE_DIR/lib/firewall.sh" install
+
+    "$BASE_DIR/lib/firewall.sh" install
+
+    info "Enabling WireGuard..."
+
+    systemctl enable "wg-quick@$WG_INTERFACE" >/dev/null \
+          || error "Failed to enable WireGuard."
+
+    systemctl restart "wg-quick@$WG_INTERFACE" \
+          || error "Failed to start WireGuard."
+
+    success "WireGuard started."
 
     show_summary
 

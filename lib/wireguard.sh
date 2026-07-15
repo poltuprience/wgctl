@@ -187,3 +187,19 @@ wg_stop() {
     wg-quick down "$WG_INTERFACE"
 
 }
+
+##################################################
+# Enable WireGuard
+##################################################
+
+wg_enable() {
+
+    info "Enabling WireGuard..."
+
+    systemctl enable "wg-quick@$WG_INTERFACE"
+
+    systemctl restart "wg-quick@$WG_INTERFACE"
+
+    success "WireGuard started."
+
+}
